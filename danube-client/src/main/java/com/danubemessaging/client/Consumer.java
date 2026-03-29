@@ -174,6 +174,44 @@ public final class Consumer implements AutoCloseable {
     }
 
     /**
+     * Negatively acknowledges a message asynchronously.
+     *
+     * @param message the message to negatively acknowledge
+     * @param delayMs optional redelivery delay in milliseconds; may be null
+     * @param reason  optional reason for the nack; may be null
+     * @return a future that completes when the nack is sent
+     */
+    public CompletableFuture<Void> nackAsync(StreamMessage message, Long delayMs, String reason) {
+        return CompletableFuture.runAsync(() -> nack(message, delayMs, reason), client.ioExecutor());
+    }
+
+    /**
+     * Negatively acknowledges a message, signaling the broker that processing failed.
+     * The broker may redeliver the message depending on the subscription's failure policy.
+     *
+     * @param message the message to negatively acknowledge; must not be null
+     * @param delayMs optional redelivery delay in milliseconds; may be null
+     * @param reason  optional reason for the nack; may be null
+     * @throws com.danubemessaging.client.errors.DanubeClientException if the message's topic
+     *         has no associated consumer or the consumer is closed
+     */
+    public void nack(StreamMessage message, Long delayMs, String reason) {
+        ensureOpen();
+
+        if (message == null) {
+            throw new DanubeClientException("Message is required for nack");
+        }
+
+        TopicConsumer topicConsumer = consumerByTopic.get(message.messageId().topicName());
+        if (topicConsumer == null) {
+            throw new DanubeClientException(
+                    "No consumer found for topic in message id: " + message.messageId().topicName());
+        }
+
+        topicConsumer.nack(message, delayMs, reason);
+    }
+
+    /**
      * Closes this consumer, cancels the receive loop, and releases all resources.
      * Idempotent — safe to call multiple times.
      */
