@@ -229,6 +229,61 @@ public final class TopicConsumer {
         }
     }
 
+    public void nack(StreamMessage message, Long delayMs, String reason) {
+        int attempts = 0;
+        while (true) {
+            ensureOpen();
+
+            if (consumerId == 0) {
+                throw new DanubeClientException("Consumer is not subscribed for topic: " + topic);
+            }
+
+            var connection = connectionManager.getConnection(brokerAddress.brokerUrl(), brokerAddress.connectUrl());
+            var stub = ConsumerServiceGrpc.newBlockingStub(connection.grpcChannel())
+                    .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata()));
+
+            var builder = DanubeApi.NackRequest.newBuilder()
+                    .setRequestId(requestId.incrementAndGet())
+                    .setMsgId(message.messageId().toProto())
+                    .setSubscriptionName(options.subscription());
+            if (delayMs != null) {
+                builder.setDelayMs(delayMs);
+            }
+            if (reason != null) {
+                builder.setReason(reason);
+            }
+            DanubeApi.NackRequest request = builder.build();
+
+            try {
+                stub.nack(request);
+                return;
+            } catch (RuntimeException error) {
+                if (retryManager.isUnrecoverable(error)) {
+                    notifyError(error, true);
+                    relookupAndResubscribe();
+                    attempts = 0;
+                    continue;
+                }
+
+                if (!retryManager.isRetryable(error)) {
+                    notifyError(error, false);
+                    throw new DanubeClientException("Failed to nack message for topic: " + topic, error);
+                }
+
+                notifyError(error, true);
+
+                attempts++;
+                if (attempts > retryManager.maxRetries()) {
+                    relookupAndResubscribe();
+                    attempts = 0;
+                    continue;
+                }
+
+                sleepBackoff(retryManager.calculateBackoff(attempts - 1));
+            }
+        }
+    }
+
     public synchronized void relookupAndResubscribe() {
         ensureOpen();
         cancelHealthCheckTask();
