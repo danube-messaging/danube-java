@@ -11,6 +11,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 /**
  * Builder for {@link DanubeClient}.
@@ -28,7 +29,8 @@ public final class DanubeClientBuilder {
     private Path caCertPath;
     private Path clientCertPath;
     private Path clientKeyPath;
-    private String apiKey;
+    private String token;
+    private Supplier<String> tokenSupplier;
 
     DanubeClientBuilder() {
     }
@@ -71,15 +73,42 @@ public final class DanubeClientBuilder {
     }
 
     /**
-     * Enables JWT authentication using an API key.
-     * The client exchanges the API key for a bearer token on first use and caches it
-     * with automatic renewal (default token lifetime: 1 hour).
-     * Calling this method also enables TLS automatically.
+     * Sets the authentication token (JWT) for the client.
      *
-     * @param apiKey the API key issued by the Danube broker
+     * <p>Use {@code danube-admin security tokens create} to generate a token.
+     * Automatically enables TLS. If no TLS config has been set via
+     * {@link #withTls} or {@link #withMutualTls}, a default TLS config using
+     * system root certificates is applied.
+     *
+     * <p>For tokens that expire, consider {@link #withTokenSupplier} instead,
+     * which allows runtime token refresh.
+     *
+     * @param token the JWT token
      */
-    public DanubeClientBuilder withApiKey(String apiKey) {
-        this.apiKey = apiKey;
+    public DanubeClientBuilder withToken(String token) {
+        this.token = token;
+        this.useTls = true;
+        return this;
+    }
+
+    /**
+     * Sets a dynamic token supplier for the client.
+     *
+     * <p>The supplier is called on <b>every gRPC request</b> to obtain the
+     * current token, enabling runtime token refresh without restarting the
+     * client. Useful for:
+     * <ul>
+     *   <li>File-based tokens updated by infrastructure (K8s projected volumes)</li>
+     *   <li>Environment-based tokens</li>
+     *   <li>Custom refresh logic</li>
+     * </ul>
+     *
+     * <p>Automatically enables TLS (same as {@link #withToken}).
+     *
+     * @param supplier a function that returns the current JWT token
+     */
+    public DanubeClientBuilder withTokenSupplier(Supplier<String> supplier) {
+        this.tokenSupplier = supplier;
         this.useTls = true;
         return this;
     }
@@ -91,14 +120,11 @@ public final class DanubeClientBuilder {
                 Optional.ofNullable(caCertPath),
                 Optional.ofNullable(clientCertPath),
                 Optional.ofNullable(clientKeyPath),
-                Optional.ofNullable(apiKey));
+                Optional.ofNullable(token),
+                Optional.ofNullable(tokenSupplier));
 
         ConnectionManager connectionManager = new ConnectionManager(options);
-        AuthService authService = new AuthService(connectionManager, options);
-
-        if (apiKey != null && !apiKey.isBlank()) {
-            authService.authenticateClient(uri, apiKey);
-        }
+        AuthService authService = new AuthService(options);
 
         LookupService lookupService = new LookupService(connectionManager, authService);
         RetryManager retryManager = new RetryManager(0, 0, 0);
