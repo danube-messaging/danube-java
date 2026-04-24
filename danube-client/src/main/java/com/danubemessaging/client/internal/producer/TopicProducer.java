@@ -138,7 +138,7 @@ public final class TopicProducer {
         }
     }
 
-    public long send(byte[] payload, Map<String, String> attributes) {
+    public long send(byte[] payload, Map<String, String> attributes, String routingKey) {
         ensureOpen();
 
         if (lifecycleState.get() != LifecycleState.CREATED || producerId == 0) {
@@ -172,6 +172,9 @@ public final class TopicProducer {
         }
         if (cachedSchemaVersion != null) {
             messageBuilder.setSchemaVersion(cachedSchemaVersion);
+        }
+        if (routingKey != null) {
+            messageBuilder.setRoutingKey(routingKey);
         }
 
         DanubeApi.StreamMessage message = messageBuilder.build();

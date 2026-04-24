@@ -15,7 +15,8 @@ public record StreamMessage(
         String subscriptionName,
         Map<String, String> attributes,
         Long schemaId,
-        Integer schemaVersion) {
+        Integer schemaVersion,
+        String routingKey) {
 
     public StreamMessage {
         payload = payload == null ? new byte[0] : payload.clone();
@@ -30,6 +31,7 @@ public record StreamMessage(
     public static StreamMessage fromProto(DanubeApi.StreamMessage proto) {
         Long schemaId = proto.hasSchemaId() ? proto.getSchemaId() : null;
         Integer schemaVersion = proto.hasSchemaVersion() ? proto.getSchemaVersion() : null;
+        String routingKey = proto.hasRoutingKey() ? proto.getRoutingKey() : null;
 
         return new StreamMessage(
                 proto.getRequestId(),
@@ -40,6 +42,7 @@ public record StreamMessage(
                 proto.getSubscriptionName(),
                 proto.getAttributesMap(),
                 schemaId,
-                schemaVersion);
+                schemaVersion,
+                routingKey);
     }
 }
