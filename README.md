@@ -49,14 +49,14 @@ The Java client library for interacting with Danube Messaging Broker platform.
 <dependency>
     <groupId>com.danube-messaging</groupId>
     <artifactId>danube-client</artifactId>
-    <version>0.2.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
 ### Gradle
 
 ```groovy
-implementation 'com.danube-messaging:danube-client:0.2.0'
+implementation 'com.danube-messaging:danube-client:0.5.0'
 ```
 
 **Requirements:** Java 21 or later.
