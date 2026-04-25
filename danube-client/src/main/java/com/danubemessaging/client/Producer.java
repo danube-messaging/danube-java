@@ -144,18 +144,56 @@ public final class Producer {
      * @throws com.danubemessaging.client.errors.DanubeClientException on unrecoverable error
      */
     public long send(byte[] payload, Map<String, String> attributes) {
+        return sendInternal(payload, attributes, null, selectTopicProducer());
+    }
+
+    /**
+     * Sends a message with a routing key asynchronously for KEY_SHARED subscriptions.
+     *
+     * @param payload    message body
+     * @param attributes optional metadata
+     * @param routingKey the routing key; all messages with the same key go to the same consumer
+     * @return a future resolving to the broker-assigned message sequence ID
+     */
+    public CompletableFuture<Long> sendWithKeyAsync(byte[] payload, Map<String, String> attributes,
+            String routingKey) {
+        byte[] payloadCopy = payload == null ? new byte[0] : payload.clone();
+        Map<String, String> attr = attributes == null ? Map.of() : Map.copyOf(attributes);
+        return CompletableFuture.supplyAsync(() -> sendWithKey(payloadCopy, attr, routingKey), client.ioExecutor());
+    }
+
+    /**
+     * Sends a message with a routing key for KEY_SHARED subscriptions.
+     *
+     * <p>For partitioned topics, hashes the routing key to a specific partition ensuring
+     * all messages with the same key always go to the same partition. For non-partitioned
+     * topics, simply tags the routing key on the message.
+     *
+     * @param payload    message body
+     * @param attributes optional metadata; pass {@code Map.of()} for none
+     * @param routingKey the routing key; must not be null
+     * @return the broker-assigned message sequence ID
+     * @throws com.danubemessaging.client.errors.DanubeClientException on unrecoverable error
+     */
+    public long sendWithKey(byte[] payload, Map<String, String> attributes, String routingKey) {
+        ensureOpen();
+        TopicProducer topicProducer = selectTopicProducerForKey(routingKey);
+        return sendInternal(payload, attributes, routingKey, topicProducer);
+    }
+
+    private long sendInternal(byte[] payload, Map<String, String> attributes,
+            String routingKey, TopicProducer topicProducer) {
         ensureOpen();
 
         if (lifecycleState.get() != LifecycleState.CREATED) {
             create();
         }
 
-        TopicProducer topicProducer = selectTopicProducer();
         int attempts = 0;
 
         while (true) {
             try {
-                return topicProducer.send(payload, attributes);
+                return topicProducer.send(payload, attributes, routingKey);
             } catch (RuntimeException error) {
                 boolean unrecoverable = client.retryManager().isUnrecoverable(error);
                 if (unrecoverable) {
@@ -225,6 +263,32 @@ public final class Producer {
 
         int index = Math.floorMod(nextPartition.getAndIncrement(), topicProducers.size());
         return topicProducers.get(index);
+    }
+
+    private TopicProducer selectTopicProducerForKey(String routingKey) {
+        if (topicProducers.isEmpty()) {
+            throw new DanubeClientException("Producer is not initialized");
+        }
+
+        if (topicProducers.size() == 1) {
+            return topicProducers.get(0);
+        }
+
+        int index = Math.floorMod((int) fnv1aHash(routingKey), topicProducers.size());
+        return topicProducers.get(index);
+    }
+
+    /**
+     * FNV-1a 64-bit hash — must match Rust/Go/Python constants.
+     */
+    static long fnv1aHash(String key) {
+        long hash = 0xcbf29ce484222325L;
+        byte[] bytes = key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (byte b : bytes) {
+            hash ^= (b & 0xFF);
+            hash *= 0x100000001b3L;
+        }
+        return hash;
     }
 
     private boolean hasCustomRetryOptions() {

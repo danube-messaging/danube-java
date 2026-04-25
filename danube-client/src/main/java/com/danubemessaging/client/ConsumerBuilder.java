@@ -1,6 +1,8 @@
 package com.danubemessaging.client;
 
 import com.danubemessaging.client.errors.DanubeClientException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Builder for {@link Consumer}.
@@ -12,6 +14,7 @@ public final class ConsumerBuilder {
     private String consumerName;
     private String subscription;
     private SubType subType = SubType.SHARED;
+    private final List<String> keyFilters = new ArrayList<>();
     private ConsumerEventListener eventListener = ConsumerEventListener.noop();
     private int maxRetries;
     private long baseBackoffMs;
@@ -55,11 +58,41 @@ public final class ConsumerBuilder {
     /**
      * Sets the subscription type. Defaults to {@link SubType#SHARED}.
      *
-     * @param subType {@link SubType#EXCLUSIVE}, {@link SubType#SHARED}, or {@link SubType#FAILOVER}
+     * @param subType {@link SubType#EXCLUSIVE}, {@link SubType#SHARED},
+     *                {@link SubType#FAILOVER}, or {@link SubType#KEY_SHARED}
      */
     public ConsumerBuilder withSubscriptionType(SubType subType) {
         if (subType != null) {
             this.subType = subType;
+        }
+        return this;
+    }
+
+    /**
+     * Adds a single key filter pattern for {@link SubType#KEY_SHARED} subscriptions.
+     * Uses glob syntax: {@code "user-*"}, {@code "eu-west-?"}, {@code "*"}.
+     *
+     * @param pattern the key filter pattern
+     */
+    public ConsumerBuilder withKeyFilter(String pattern) {
+        if (pattern != null && !pattern.isBlank()) {
+            this.keyFilters.add(pattern);
+        }
+        return this;
+    }
+
+    /**
+     * Adds multiple key filter patterns for {@link SubType#KEY_SHARED} subscriptions.
+     *
+     * @param patterns the key filter patterns
+     */
+    public ConsumerBuilder withKeyFilters(List<String> patterns) {
+        if (patterns != null) {
+            for (String p : patterns) {
+                if (p != null && !p.isBlank()) {
+                    this.keyFilters.add(p);
+                }
+            }
         }
         return this;
     }
@@ -120,7 +153,9 @@ public final class ConsumerBuilder {
         }
 
         ConsumerOptions options = new ConsumerOptions(
-                topic, consumerName, subscription, subType, eventListener,
+                topic, consumerName, subscription, subType,
+                List.copyOf(keyFilters),
+                eventListener,
                 maxRetries, baseBackoffMs, maxBackoffMs);
         return new Consumer(client, options);
     }

@@ -106,6 +106,7 @@ public final class TopicConsumer {
                 .setConsumerName(consumerName)
                 .setSubscription(options.subscription())
                 .setSubscriptionType(options.subType().toProto())
+                .addAllKeyFilters(options.keyFilters())
                 .build();
 
         try {

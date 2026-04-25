@@ -15,10 +15,12 @@ The Java client library for interacting with Danube Messaging Broker platform.
 
 ### 📥 Consumer Capabilities
 
-- **Flexible Subscriptions** - Three subscription types for different use cases:
+- **Flexible Subscriptions** - Four subscription types for different use cases:
   - **Exclusive** - Single active consumer, guaranteed ordering
   - **Shared** - Load balancing across multiple consumers, parallel processing
   - **Failover** - High availability with automatic standby promotion
+  - **Key-Shared** - Per-key ordering with multi-consumer parallelism; messages with the same routing key always go to the same consumer
+- **Key Filtering** - In Key-Shared mode, subscribe to a subset of routing keys with glob patterns
 - **Message Acknowledgment** - Reliable message processing with at-least-once delivery
 - **Partitioned Consumption** - Automatic handling of messages from all partitions
 - **Message Attributes** - Access metadata and custom headers
@@ -47,14 +49,14 @@ The Java client library for interacting with Danube Messaging Broker platform.
 <dependency>
     <groupId>com.danube-messaging</groupId>
     <artifactId>danube-client</artifactId>
-    <version>0.2.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
 ### Gradle
 
 ```groovy
-implementation 'com.danube-messaging:danube-client:0.2.0'
+implementation 'com.danube-messaging:danube-client:0.5.0'
 ```
 
 **Requirements:** Java 21 or later.
@@ -108,6 +110,14 @@ Producer producer = client.newProducer()
         .withName(producerName)
         .withDispatchStrategy(DispatchStrategy.RELIABLE)
         .build();
+```
+
+### Key-Shared Routing
+
+Tag messages with a routing key so all messages with the same key go to the same consumer:
+
+```java
+producer.sendWithKey(payload, Map.of(), "order-123");
 ```
 
 ### Create Consumer
@@ -164,6 +174,21 @@ shutdown.await();
 client.close();
 ```
 
+### Key-Shared with Filtering
+
+Subscribe to only specific routing keys in a Key-Shared subscription:
+
+```java
+Consumer consumer = client.newConsumer()
+        .withTopic(topic)
+        .withConsumerName("payments-worker")
+        .withSubscription("orders-sub")
+        .withSubscriptionType(SubType.KEY_SHARED)
+        .withKeyFilter("payment")
+        .withKeyFilter("invoice")
+        .build();
+```
+
 ### Schema Registry
 
 ```java
@@ -205,7 +230,13 @@ Producer producer = client.newProducer()
 producer.create();
 ```
 
-Browse the [examples directory](https://github.com/danube-messaging/danube-java/tree/main/examples) for complete working code.
+Browse the [examples directory](https://github.com/danube-messaging/danube-java/tree/main/examples) for complete working code:
+
+- **[SimpleProducerConsumer](examples/SimpleProducerConsumer.java)** — basic send/receive
+- **[ReliableDispatch](examples/ReliableDispatchProducer.java)** — at-least-once delivery with acks
+- **[Partitions](examples/PartitionsProducer.java)** — partitioned topic
+- **[KeyShared](examples/KeySharedProducer.java)** — Key-Shared routing, filtering, and producer with routing keys
+- **[JsonProducer](examples/JsonProducer.java)** / **[SchemaEvolution](examples/SchemaEvolution.java)** — schema registry integration
 
 ## Contribution
 
