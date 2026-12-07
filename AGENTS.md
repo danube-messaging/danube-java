@@ -54,3 +54,39 @@ Guidance for coding agents maintaining the Java client SDK for Danube Messaging.
   ```
   Remember to clean up `/tmp/danube-examples-out` and tear down Docker containers (`docker compose down -v`) after testing.
 
+## Release Process (Maven Central)
+
+Publishing uses the `release` Maven profile in `pom.xml` (sources jar, javadoc jar, GPG signing, and Sonatype Central Portal upload via `central-publishing-maven-plugin`).
+
+### 1. Bump version across all files
+Update the release version (no `-SNAPSHOT` suffix) together in:
+- `pom.xml` (`<version>`)
+- `danube-client-proto/pom.xml` (`<parent><version>`)
+- `danube-client/pom.xml` (`<parent><version>`)
+- `README.md` (Maven `<version>` and Gradle `implementation` snippets)
+
+Or update the POMs with Maven and then update `README.md`:
+```bash
+mvn versions:set -DnewVersion=X.Y.Z -DgenerateBackupPoms=false
+```
+
+### 2. Pre-release verification
+1. Run unit tests (`mvn clean test`).
+2. Run integration tests against the local Docker broker (`cd docker && docker compose up -d && cd .. && mvn -pl danube-client -am verify -P integration-tests && cd docker && docker compose down -v`).
+3. Dry-run packaging and GPG signing locally (`GPG_TTY=$(tty) mvn -Prelease -DskipTests verify`).
+
+### 3. Tag and deploy (maintainer local execution)
+Requires `~/.m2/settings.xml` server `<id>central</id>` credentials and a published GPG signing key:
+```bash
+git commit -am "release: vX.Y.Z"
+git tag vX.Y.Z
+git push origin main --tags
+export GPG_TTY=$(tty)
+mvn -Prelease -DskipTests deploy
+```
+(Optionally pass `-Dgpg.passphrase=...` if needed for non-interactive GPG signing.)
+
+### Agent Guardrail
+- Agents **may** prepare version bumps, update `README.md`, and run `mvn clean test` / integration checks.
+- Agents must **never** run `mvn deploy`, inspect or modify `~/.m2/settings.xml` or GPG keys, or create/push release tags unless explicitly asked by the user.
+

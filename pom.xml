@@ -6,7 +6,7 @@
 
   <groupId>com.danube-messaging</groupId>
   <artifactId>danube-java</artifactId>
-  <version>0.5.0</version>
+  <version>0.6.0</version>
   <packaging>pom</packaging>
   <name>Danube Java</name>
   <description>Danube Java client multi-module build</description>
