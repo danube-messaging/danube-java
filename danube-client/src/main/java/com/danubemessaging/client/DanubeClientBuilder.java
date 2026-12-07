@@ -31,6 +31,7 @@ public final class DanubeClientBuilder {
     private Path clientKeyPath;
     private String token;
     private Supplier<String> tokenSupplier;
+    private String internalBroker;
 
     DanubeClientBuilder() {
     }
@@ -75,7 +76,7 @@ public final class DanubeClientBuilder {
     /**
      * Sets the authentication token (JWT) for the client.
      *
-     * <p>Use {@code danube-admin security tokens create} to generate a token.
+     * <p>Use {@code danube auth token create} to generate a token.
      * Automatically enables TLS. If no TLS config has been set via
      * {@link #withTls} or {@link #withMutualTls}, a default TLS config using
      * system root certificates is applied.
@@ -113,6 +114,16 @@ public final class DanubeClientBuilder {
         return this;
     }
 
+    /**
+     * Sets the internal broker identity sent on gRPC requests via {@code x-danube-internal-broker}.
+     *
+     * @param brokerName internal broker identifier
+     */
+    public DanubeClientBuilder withInternalBroker(String brokerName) {
+        this.internalBroker = brokerName;
+        return this;
+    }
+
     public DanubeClient build() {
         URI uri = parseServiceUri(serviceUrl);
         ConnectionOptions options = new ConnectionOptions(
@@ -121,7 +132,8 @@ public final class DanubeClientBuilder {
                 Optional.ofNullable(clientCertPath),
                 Optional.ofNullable(clientKeyPath),
                 Optional.ofNullable(token),
-                Optional.ofNullable(tokenSupplier));
+                Optional.ofNullable(tokenSupplier),
+                Optional.ofNullable(internalBroker));
 
         ConnectionManager connectionManager = new ConnectionManager(options);
         AuthService authService = new AuthService(options);

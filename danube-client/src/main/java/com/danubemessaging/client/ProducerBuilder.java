@@ -70,6 +70,14 @@ public final class ProducerBuilder {
     }
 
     /**
+     * Convenience method equivalent to {@code withDispatchStrategy(DispatchStrategy.RELIABLE)}.
+     */
+    public ProducerBuilder withReliableDispatch() {
+        this.dispatchStrategy = DispatchStrategy.RELIABLE;
+        return this;
+    }
+
+    /**
      * Sets a custom {@link SchemaReference} for schema-tagged messages.
      *
      * @param schemaReference the schema reference

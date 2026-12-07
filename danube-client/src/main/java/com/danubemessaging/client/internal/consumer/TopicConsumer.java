@@ -8,21 +8,32 @@ import com.danubemessaging.client.internal.connection.ConnectionManager;
 import com.danubemessaging.client.internal.health.HealthCheckService;
 import com.danubemessaging.client.internal.lookup.LookupService;
 import com.danubemessaging.client.internal.retry.RetryManager;
+import com.danubemessaging.client.model.CancelTaskTreeResult;
+import com.danubemessaging.client.model.ExtendVisibilityResult;
+import com.danubemessaging.client.model.ReportProgressResult;
 import com.danubemessaging.client.model.StreamMessage;
+import com.google.protobuf.ByteString;
 import danube.ConsumerServiceGrpc;
 import danube.DanubeApi;
 import io.grpc.Metadata;
+import io.grpc.Status;
 import io.grpc.stub.MetadataUtils;
 import java.net.URI;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Consumer bound to one concrete topic (or partition topic).
  */
 public final class TopicConsumer {
+    private static final Logger LOG = LoggerFactory.getLogger(TopicConsumer.class);
+    private static final long CLOSE_RPC_TIMEOUT_MS = 2_000L;
     private enum LifecycleState {
         NEW,
         SUBSCRIBED,
@@ -107,6 +118,7 @@ public final class TopicConsumer {
                 .setSubscription(options.subscription())
                 .setSubscriptionType(options.subType().toProto())
                 .addAllKeyFilters(options.keyFilters())
+                .setInitialPosition(options.initialPosition().toProto())
                 .build();
 
         try {
@@ -182,67 +194,19 @@ public final class TopicConsumer {
     }
 
     public void ack(StreamMessage message) {
-        int attempts = 0;
-        while (true) {
-            ensureOpen();
-
-            if (consumerId == 0) {
-                throw new DanubeClientException("Consumer is not subscribed for topic: " + topic);
-            }
-
-            var connection = connectionManager.getConnection(brokerAddress.brokerUrl(), brokerAddress.connectUrl());
-            var stub = ConsumerServiceGrpc.newBlockingStub(connection.grpcChannel())
-                    .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata()));
-
+        executeConsumerRpc("ack message", stub -> {
             DanubeApi.AckRequest request = DanubeApi.AckRequest.newBuilder()
                     .setRequestId(requestId.incrementAndGet())
                     .setMsgId(message.messageId().toProto())
                     .setSubscriptionName(options.subscription())
                     .build();
-
-            try {
-                stub.ack(request);
-                return;
-            } catch (RuntimeException error) {
-                if (retryManager.isUnrecoverable(error)) {
-                    notifyError(error, true);
-                    relookupAndResubscribe();
-                    attempts = 0;
-                    continue;
-                }
-
-                if (!retryManager.isRetryable(error)) {
-                    notifyError(error, false);
-                    throw new DanubeClientException("Failed to ack message for topic: " + topic, error);
-                }
-
-                notifyError(error, true);
-
-                attempts++;
-                if (attempts > retryManager.maxRetries()) {
-                    relookupAndResubscribe();
-                    attempts = 0;
-                    continue;
-                }
-
-                sleepBackoff(retryManager.calculateBackoff(attempts - 1));
-            }
-        }
+            stub.ack(request);
+            return null;
+        });
     }
 
     public void nack(StreamMessage message, Long delayMs, String reason) {
-        int attempts = 0;
-        while (true) {
-            ensureOpen();
-
-            if (consumerId == 0) {
-                throw new DanubeClientException("Consumer is not subscribed for topic: " + topic);
-            }
-
-            var connection = connectionManager.getConnection(brokerAddress.brokerUrl(), brokerAddress.connectUrl());
-            var stub = ConsumerServiceGrpc.newBlockingStub(connection.grpcChannel())
-                    .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata()));
-
+        executeConsumerRpc("nack message", stub -> {
             var builder = DanubeApi.NackRequest.newBuilder()
                     .setRequestId(requestId.incrementAndGet())
                     .setMsgId(message.messageId().toProto())
@@ -253,13 +217,83 @@ public final class TopicConsumer {
             if (reason != null) {
                 builder.setReason(reason);
             }
-            DanubeApi.NackRequest request = builder.build();
+            stub.nack(builder.build());
+            return null;
+        });
+    }
+
+    public ExtendVisibilityResult extendVisibility(StreamMessage message, long extensionMs) {
+        return executeConsumerRpc("extend visibility", stub -> {
+            DanubeApi.ExtendVisibilityRequest request = DanubeApi.ExtendVisibilityRequest.newBuilder()
+                    .setRequestId(requestId.incrementAndGet())
+                    .setMsgId(message.messageId().toProto())
+                    .setSubscriptionName(options.subscription())
+                    .setExtensionMs(extensionMs)
+                    .build();
+            DanubeApi.ExtendVisibilityResponse response = stub.extendVisibility(request);
+            return new ExtendVisibilityResult(
+                    response.getRequestId(),
+                    response.getSuccess(),
+                    response.getNewDeadlineMs());
+        });
+    }
+
+    public ReportProgressResult reportProgress(StreamMessage message, byte[] checkpoint, long extensionMs) {
+        ByteString checkpointBytes = ByteString.copyFrom(checkpoint == null ? new byte[0] : checkpoint);
+        return executeConsumerRpc("report progress", stub -> {
+            DanubeApi.ReportProgressRequest request = DanubeApi.ReportProgressRequest.newBuilder()
+                    .setRequestId(requestId.incrementAndGet())
+                    .setMsgId(message.messageId().toProto())
+                    .setSubscriptionName(options.subscription())
+                    .setCheckpoint(checkpointBytes)
+                    .setExtensionMs(extensionMs)
+                    .build();
+            DanubeApi.ReportProgressResponse response = stub.reportProgress(request);
+            return new ReportProgressResult(response.getRequestId(), response.getAccepted());
+        });
+    }
+
+    public CancelTaskTreeResult cancelTaskTree(String targetTopic, String rootMsgId, String reason) {
+        return executeConsumerRpc("cancel task tree", stub -> {
+            DanubeApi.CancelTaskTreeRequest request = DanubeApi.CancelTaskTreeRequest.newBuilder()
+                    .setRequestId(requestId.incrementAndGet())
+                    .setTopicName(targetTopic)
+                    .setRootMsgId(rootMsgId)
+                    .setReason(reason == null ? "" : reason)
+                    .build();
+            DanubeApi.CancelTaskTreeResponse response = stub.cancelTaskTree(request);
+            return new CancelTaskTreeResult(
+                    response.getRequestId(),
+                    response.getCancelled(),
+                    response.getEvictedInFlight());
+        });
+    }
+
+    private <T> T executeConsumerRpc(
+            String action,
+            Function<ConsumerServiceGrpc.ConsumerServiceBlockingStub, T> rpcCall) {
+        int attempts = 0;
+        boolean recovered = false;
+        while (true) {
+            ensureOpen();
+
+            if (consumerId == 0) {
+                throw new DanubeClientException("Consumer is not subscribed for topic: " + topic);
+            }
+
+            var connection = connectionManager.getConnection(brokerAddress.brokerUrl(), brokerAddress.connectUrl());
+            var stub = ConsumerServiceGrpc.newBlockingStub(connection.grpcChannel())
+                    .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata()));
 
             try {
-                stub.nack(request);
-                return;
+                return rpcCall.apply(stub);
             } catch (RuntimeException error) {
                 if (retryManager.isUnrecoverable(error)) {
+                    if (recovered) {
+                        notifyError(error, false);
+                        throw new DanubeClientException("Failed to " + action + " for topic: " + topic, error);
+                    }
+                    recovered = true;
                     notifyError(error, true);
                     relookupAndResubscribe();
                     attempts = 0;
@@ -268,13 +302,17 @@ public final class TopicConsumer {
 
                 if (!retryManager.isRetryable(error)) {
                     notifyError(error, false);
-                    throw new DanubeClientException("Failed to nack message for topic: " + topic, error);
+                    throw new DanubeClientException("Failed to " + action + " for topic: " + topic, error);
                 }
 
                 notifyError(error, true);
 
                 attempts++;
                 if (attempts > retryManager.maxRetries()) {
+                    if (recovered) {
+                        throw new DanubeClientException("Failed to " + action + " for topic: " + topic, error);
+                    }
+                    recovered = true;
                     relookupAndResubscribe();
                     attempts = 0;
                     continue;
@@ -297,10 +335,42 @@ public final class TopicConsumer {
             return;
         }
 
+        long id = consumerId;
+        BrokerAddress addr = brokerAddress;
+
         cancelHealthCheckTask();
         lifecycleState.set(LifecycleState.CLOSED);
         consumerId = 0;
+
+        if (id != 0 && addr != null) {
+            closeOnBroker(addr, id);
+        }
+
         notifyClosed();
+    }
+
+    private void closeOnBroker(BrokerAddress addr, long id) {
+        try {
+            Metadata md = new Metadata();
+            authService.insertTokenIfNeeded(md, serviceUri);
+            RetryManager.insertProxyHeader(md, addr.brokerUrl().toString(), addr.proxy());
+
+            var connection = connectionManager.getConnection(addr.brokerUrl(), addr.connectUrl());
+            var stub = ConsumerServiceGrpc.newBlockingStub(connection.grpcChannel())
+                    .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(md))
+                    .withDeadlineAfter(CLOSE_RPC_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+
+            DanubeApi.CloseConsumerRequest request = DanubeApi.CloseConsumerRequest.newBuilder()
+                    .setRequestId(requestId.incrementAndGet())
+                    .setConsumerId(id)
+                    .build();
+
+            stub.closeConsumer(request);
+        } catch (RuntimeException error) {
+            if (RetryManager.statusCode(error) != Status.Code.UNIMPLEMENTED) {
+                LOG.debug("CloseConsumer failed for topic {} (consumerId={}): {}", topic, id, error.getMessage());
+            }
+        }
     }
 
     public String topic() {

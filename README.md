@@ -9,8 +9,9 @@ The Java client library for interacting with Danube Messaging Broker platform.
 ### 📤 Producer Capabilities
 
 - **Basic Messaging** - Send messages with byte payloads and optional key-value attributes
-- **Partitioned Topics** - Distribute messages across multiple partitions for horizontal scaling
-- **Reliable Dispatch** - Guaranteed message delivery with persistence (WAL + cloud storage)
+- **Partitioned Topics** - Distribute messages across multiple partitions (auto-discovered or fixed via `withPartitions(...)`)
+- **Reliable Dispatch** - Guaranteed message delivery with WAL + cloud storage persistence (`withReliableDispatch()` / `DispatchStrategy.RELIABLE`)
+- **Request-Reply** - Built-in `client.requestReply(...)` correlation helper using `x-danube-correlation-id` and `x-danube-reply-to`
 - **Schema Integration** - Type-safe messaging with automatic validation (Bytes, String, Number, Avro, JSON Schema, Protobuf)
 
 ### 📥 Consumer Capabilities
@@ -21,13 +22,16 @@ The Java client library for interacting with Danube Messaging Broker platform.
   - **Failover** - High availability with automatic standby promotion
   - **Key-Shared** - Per-key ordering with multi-consumer parallelism; messages with the same routing key always go to the same consumer
 - **Key Filtering** - In Key-Shared mode, subscribe to a subset of routing keys with glob patterns
-- **Message Acknowledgment** - Reliable message processing with at-least-once delivery
+- **Initial Position** - Start new subscriptions at `InitialPosition.LATEST` (default) or `InitialPosition.EARLIEST` (retained history on reliable topics)
+- **Message Acknowledgment** - Reliable message processing with `ack`, `nack` (with optional delay/reason), and `deliveryCount` tracking
+- **Graceful Close** - `consumer.close()` notifies the broker (`CloseConsumer`) so standby failover/exclusive consumers can take over immediately
+- **Long-Running Task & Agent Primitives** - Visibility lease extension (`extendLease`), incremental checkpoints (`reportProgress`), task-tree cancellation (`cancelTaskTree`), and `x-danube-*` message metadata helpers
 - **Partitioned Consumption** - Automatic handling of messages from all partitions
-- **Message Attributes** - Access metadata and custom headers
+- **Message Attributes** - Access metadata, `deliveryCount()`, and standard `ATTR_*` helpers on `StreamMessage`
 
 ### 🔐 Schema Registry
 
-- **Schema Management** - Register, version, and retrieve schemas (JSON Schema, Avro, Protobuf)
+- **Schema Management** - Register, list (`listSubjects`), version, and retrieve schemas (JSON Schema, Avro, Protobuf)
 - **Compatibility Checking** - Validate schema evolution (Backward, Forward, Full, None modes)
 - **Type Safety** - Automatic validation against registered schemas
 - **Schema Evolution** - Safe schema updates with compatibility enforcement
@@ -36,9 +40,9 @@ The Java client library for interacting with Danube Messaging Broker platform.
 
 - **Virtual Threads** - Built on Project Loom for efficient I/O without blocking platform threads
 - **Reactive API** - `Flow.Publisher<StreamMessage>` receive API (Java standard)
-- **Connection Pooling** - Shared gRPC channel management across producers/consumers
+- **Connection Pooling & Channel Helpers** - Shared gRPC channels plus `resolveTopicBroker`, `getBrokerChannel`, and `getServiceChannel`
 - **TLS / mTLS** - Secure connections with custom CA and client certificates
-- **JWT Authentication** - API-key based token exchange with automatic renewal
+- **JWT Authentication** - Static JWT token (`withToken`) and dynamic runtime token refresh (`withTokenSupplier`), plus `withInternalBroker`
 - **Topic Namespaces** - Organize topics with namespace structure (`/namespace/topic-name`)
 
 ## Installation
@@ -108,7 +112,7 @@ import com.danubemessaging.client.DispatchStrategy;
 Producer producer = client.newProducer()
         .withTopic(topic)
         .withName(producerName)
-        .withDispatchStrategy(DispatchStrategy.RELIABLE)
+        .withReliableDispatch()
         .build();
 ```
 
@@ -237,6 +241,7 @@ Browse the [examples directory](https://github.com/danube-messaging/danube-java/
 - **[Partitions](examples/PartitionsProducer.java)** — partitioned topic
 - **[KeyShared](examples/KeySharedProducer.java)** — Key-Shared routing, filtering, and producer with routing keys
 - **[JsonProducer](examples/JsonProducer.java)** / **[SchemaEvolution](examples/SchemaEvolution.java)** — schema registry integration
+- **[RequestReplyExample](examples/RequestReplyExample.java)** — request-reply correlation workflow
 
 ## Contribution
 
@@ -256,7 +261,7 @@ docker compose ps
 
 # 3. Run the integration tests from the repository root
 cd ..
-mvn -pl danube-client -Pintegration-tests verify
+mvn -pl danube-client -am verify -P integration-tests
 
 # 4. Stop the cluster when done
 cd docker/

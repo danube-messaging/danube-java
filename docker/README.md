@@ -1,13 +1,13 @@
 # Danube Test Cluster
 
-Minimal single-broker setup for running integration tests locally.
+Minimal single-broker setup (`ghcr.io/danube-messaging/danube:latest`, `v0.19+`) for running integration tests locally without external config files.
 
 ## Prerequisites
 
 - Docker Engine 20.10+
 - Docker Compose 2.0+
 - Java 21+
-- Maven 3.9+
+- Maven 3.8.7+
 
 ## Start
 
@@ -27,13 +27,13 @@ docker compose ps
 
 ```bash
 # From the repository root
-mvn -pl danube-client verify -P integration-tests
+mvn -pl danube-client -am verify -P integration-tests
 ```
 
 The tests connect to `http://127.0.0.1:6650` by default. Override with:
 
 ```bash
-DANUBE_BROKER_URL=http://your-host:6650 mvn -pl danube-client verify -P integration-tests
+DANUBE_BROKER_URL=http://your-host:6650 mvn -pl danube-client -am verify -P integration-tests
 ```
 
 ## Stop
@@ -44,8 +44,7 @@ docker compose down -v   # -v removes volumes for a fresh start
 
 ## Architecture
 
-- **Embedded Raft metadata store** — no external dependency required
-- **Single broker** — gRPC on port 6650, admin on 50051
-- No TLS, no auth, filesystem backend
+- **Single-node `danube up cluster --single-node`** — zero YAML config needed
+- **Ports** — broker gRPC + Schema Registry on `6650`, Prometheus metrics on `9040`
+- No TLS, no auth, local `/danube-data` volume storage
 - Broker advertises as `127.0.0.1:6650` so topic lookups resolve from the host
-

@@ -9,18 +9,21 @@ import java.time.Duration;
  * Example: subscribe with observability hooks and print received schema metadata.
  */
 public final class ConsumerObservabilityExample {
+    private static final String BROKER_URL = System.getenv()
+            .getOrDefault("DANUBE_BROKER_URL", "http://127.0.0.1:6650");
+
     private ConsumerObservabilityExample() {
     }
 
     public static void main(String[] args) throws InterruptedException {
         DanubeClient client = DanubeClient.builder()
-                .serviceUrl("http://localhost:6650")
+                .serviceUrl(BROKER_URL)
                 .build();
 
         try {
             Consumer consumer = client.newConsumer()
                     .withTopic("/default/user-events")
-                    .withName("example-consumer")
+                    .withConsumerName("example-consumer")
                     .withSubscription("example-sub")
                     .withSubscriptionType(SubType.EXCLUSIVE)
                     .withEventListener(new LoggingListener())

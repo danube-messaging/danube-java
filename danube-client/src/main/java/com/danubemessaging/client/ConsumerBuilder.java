@@ -19,6 +19,7 @@ public final class ConsumerBuilder {
     private int maxRetries;
     private long baseBackoffMs;
     private long maxBackoffMs;
+    private InitialPosition initialPosition = InitialPosition.LATEST;
 
     ConsumerBuilder(DanubeClient client) {
         this.client = client;
@@ -139,6 +140,19 @@ public final class ConsumerBuilder {
         return this;
     }
 
+    /**
+     * Sets where a new subscription starts reading messages.
+     * Defaults to {@link InitialPosition#LATEST}.
+     *
+     * @param initialPosition {@link InitialPosition#LATEST} or {@link InitialPosition#EARLIEST}
+     */
+    public ConsumerBuilder withInitialPosition(InitialPosition initialPosition) {
+        if (initialPosition != null) {
+            this.initialPosition = initialPosition;
+        }
+        return this;
+    }
+
     public Consumer build() {
         if (topic == null || topic.isBlank()) {
             throw new DanubeClientException("Consumer topic is required");
@@ -156,7 +170,7 @@ public final class ConsumerBuilder {
                 topic, consumerName, subscription, subType,
                 List.copyOf(keyFilters),
                 eventListener,
-                maxRetries, baseBackoffMs, maxBackoffMs);
+                maxRetries, baseBackoffMs, maxBackoffMs, initialPosition);
         return new Consumer(client, options);
     }
 }

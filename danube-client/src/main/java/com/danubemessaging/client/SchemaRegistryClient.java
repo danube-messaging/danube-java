@@ -12,6 +12,7 @@ import com.danubemessaging.client.schema.SchemaRegistrationBuilder;
 import com.danubemessaging.client.schema.SchemaRegistrationRequest;
 import com.danubemessaging.client.schema.SchemaType;
 import com.danubemessaging.client.schema.SchemaVersionInfo;
+import com.danubemessaging.client.schema.SubjectSummary;
 import com.danubemessaging.client.schema.TopicSchemaConfig;
 import com.danubemessaging.client.schema.ValidationPolicy;
 import danube_schema.SchemaRegistryGrpc;
@@ -365,6 +366,41 @@ public final class SchemaRegistryClient {
 
     public CompletableFuture<TopicSchemaConfig> getTopicSchemaConfigAsync(String topicName) {
         return CompletableFuture.supplyAsync(() -> getTopicSchemaConfig(topicName), ioExecutor);
+    }
+
+    /**
+     * Lists all registered schema subjects in the registry asynchronously.
+     *
+     * @return a future resolving to the list of {@link SubjectSummary} entries
+     */
+    public CompletableFuture<List<SubjectSummary>> listSubjectsAsync() {
+        return CompletableFuture.supplyAsync(this::listSubjects, ioExecutor);
+    }
+
+    /**
+     * Lists all registered schema subjects in the registry.
+     *
+     * @return list of registered schema subjects and their latest metadata
+     */
+    public List<SubjectSummary> listSubjects() {
+        SchemaRegistryOuterClass.ListSubjectsRequest request = SchemaRegistryOuterClass.ListSubjectsRequest
+                .getDefaultInstance();
+        try {
+            SchemaRegistryOuterClass.ListSubjectsResponse response = stub().listSubjects(request);
+            List<SubjectSummary> subjects = new ArrayList<>(response.getSubjectsCount());
+            for (SchemaRegistryOuterClass.SubjectSummary summary : response.getSubjectsList()) {
+                subjects.add(new SubjectSummary(
+                        summary.getSubject(),
+                        SchemaType.fromWireValue(summary.getSchemaType()),
+                        summary.getLatestVersion(),
+                        CompatibilityMode.fromWireValue(summary.getCompatibilityMode()),
+                        summary.getSchemaId(),
+                        summary.getTagsList()));
+            }
+            return subjects;
+        } catch (Exception error) {
+            throw new DanubeClientException("Failed to list schema subjects", error);
+        }
     }
 
     private SchemaRegistryGrpc.SchemaRegistryBlockingStub stub() {

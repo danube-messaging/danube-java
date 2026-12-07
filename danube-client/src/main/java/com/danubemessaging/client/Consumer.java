@@ -3,6 +3,9 @@ package com.danubemessaging.client;
 import com.danubemessaging.client.errors.DanubeClientException;
 import com.danubemessaging.client.internal.consumer.TopicConsumer;
 import com.danubemessaging.client.internal.retry.RetryManager;
+import com.danubemessaging.client.model.CancelTaskTreeResult;
+import com.danubemessaging.client.model.ExtendVisibilityResult;
+import com.danubemessaging.client.model.ReportProgressResult;
 import com.danubemessaging.client.model.StreamMessage;
 import java.util.ArrayList;
 import java.util.List;
@@ -163,12 +166,7 @@ public final class Consumer implements AutoCloseable {
             throw new DanubeClientException("Message is required for ack");
         }
 
-        TopicConsumer topicConsumer = consumerByTopic.get(message.messageId().topicName());
-        if (topicConsumer == null) {
-            throw new DanubeClientException(
-                    "No consumer found for topic in message id: " + message.messageId().topicName());
-        }
-
+        TopicConsumer topicConsumer = requireTopicConsumer(message.messageId().topicName());
         topicConsumer.ack(message);
         notifyMessageAcked(topicConsumer, message);
     }
@@ -202,13 +200,121 @@ public final class Consumer implements AutoCloseable {
             throw new DanubeClientException("Message is required for nack");
         }
 
-        TopicConsumer topicConsumer = consumerByTopic.get(message.messageId().topicName());
-        if (topicConsumer == null) {
-            throw new DanubeClientException(
-                    "No consumer found for topic in message id: " + message.messageId().topicName());
+        TopicConsumer topicConsumer = requireTopicConsumer(message.messageId().topicName());
+        topicConsumer.nack(message, delayMs, reason);
+    }
+
+    /**
+     * Extends the ack visibility deadline for an in-flight message asynchronously.
+     *
+     * @param message     the in-flight message whose lease to extend
+     * @param extensionMs extension duration in milliseconds
+     * @return a future resolving to {@link ExtendVisibilityResult}
+     */
+    public CompletableFuture<ExtendVisibilityResult> extendLeaseAsync(StreamMessage message, long extensionMs) {
+        return CompletableFuture.supplyAsync(() -> extendLease(message, extensionMs), client.ioExecutor());
+    }
+
+    /**
+     * Extends the ack visibility deadline for an in-flight message on the broker.
+     *
+     * @param message     the in-flight message whose lease to extend; must not be null
+     * @param extensionMs extension duration in milliseconds
+     * @return the broker's lease extension response
+     */
+    public ExtendVisibilityResult extendLease(StreamMessage message, long extensionMs) {
+        ensureOpen();
+
+        if (message == null) {
+            throw new DanubeClientException("Message is required for extendLease");
         }
 
-        topicConsumer.nack(message, delayMs, reason);
+        TopicConsumer topicConsumer = requireTopicConsumer(message.messageId().topicName());
+        return topicConsumer.extendVisibility(message, extensionMs);
+    }
+
+    /**
+     * Reports an incremental checkpoint and optionally extends the visibility lease asynchronously.
+     *
+     * @param message     the in-flight message being processed
+     * @param checkpoint  opaque checkpoint payload (&lt;= 64 KiB)
+     * @param extensionMs optional lease extension in milliseconds
+     * @return a future resolving to {@link ReportProgressResult}
+     */
+    public CompletableFuture<ReportProgressResult> reportProgressAsync(
+            StreamMessage message,
+            byte[] checkpoint,
+            long extensionMs) {
+        byte[] checkpointCopy = checkpoint == null ? new byte[0] : checkpoint.clone();
+        return CompletableFuture.supplyAsync(
+                () -> reportProgress(message, checkpointCopy, extensionMs),
+                client.ioExecutor());
+    }
+
+    /**
+     * Reports an incremental checkpoint (&lt;= 64 KiB) and optionally extends the visibility lease.
+     *
+     * @param message     the in-flight message being processed; must not be null
+     * @param checkpoint  opaque checkpoint payload
+     * @param extensionMs optional lease extension in milliseconds
+     * @return the broker's progress response
+     */
+    public ReportProgressResult reportProgress(StreamMessage message, byte[] checkpoint, long extensionMs) {
+        ensureOpen();
+
+        if (message == null) {
+            throw new DanubeClientException("Message is required for reportProgress");
+        }
+
+        TopicConsumer topicConsumer = requireTopicConsumer(message.messageId().topicName());
+        return topicConsumer.reportProgress(message, checkpoint, extensionMs);
+    }
+
+    /**
+     * Cancels all in-flight and queued tasks under {@code rootMsgId} asynchronously.
+     *
+     * @param topicName concrete topic (or partition topic) name
+     * @param rootMsgId root task message identifier
+     * @param reason    optional cancellation reason
+     * @return a future resolving to {@link CancelTaskTreeResult}
+     */
+    public CompletableFuture<CancelTaskTreeResult> cancelTaskTreeAsync(
+            String topicName,
+            String rootMsgId,
+            String reason) {
+        return CompletableFuture.supplyAsync(
+                () -> cancelTaskTree(topicName, rootMsgId, reason),
+                client.ioExecutor());
+    }
+
+    /**
+     * Cancels all in-flight and queued tasks under {@code rootMsgId} on {@code topicName}.
+     *
+     * @param topicName concrete topic (or partition topic) name
+     * @param rootMsgId root task message identifier
+     * @param reason    optional cancellation reason
+     * @return cancellation summary including evicted in-flight count
+     */
+    public CancelTaskTreeResult cancelTaskTree(String topicName, String rootMsgId, String reason) {
+        ensureOpen();
+
+        if (topicName == null || topicName.isBlank()) {
+            throw new DanubeClientException("Topic name is required for cancelTaskTree");
+        }
+        if (rootMsgId == null || rootMsgId.isBlank()) {
+            throw new DanubeClientException("Root message id is required for cancelTaskTree");
+        }
+
+        TopicConsumer topicConsumer = requireTopicConsumer(topicName);
+        return topicConsumer.cancelTaskTree(topicName, rootMsgId, reason);
+    }
+
+    private TopicConsumer requireTopicConsumer(String topicName) {
+        TopicConsumer topicConsumer = consumerByTopic.get(topicName);
+        if (topicConsumer == null) {
+            throw new DanubeClientException("No consumer found for topic: " + topicName);
+        }
+        return topicConsumer;
     }
 
     /**

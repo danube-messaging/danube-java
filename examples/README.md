@@ -1,7 +1,7 @@
 # Danube Java Examples
 
 Standalone Java examples demonstrating common Danube messaging client workflows.
-Each file is a self-contained program with a `main` method — no build system required.
+Each file is a self-contained program with a `main` method — no extra build config required.
 
 ## Examples
 
@@ -14,7 +14,13 @@ Each file is a self-contained program with a `main` method — no build system r
 | `PartitionsConsumer.java` | Consume from all partitions, showing which partition each message arrived from |
 | `ReliableDispatchProducer.java` | Reliable dispatch: broker waits for ack before sending next message |
 | `ReliableDispatchConsumer.java` | Consume reliable messages and report byte throughput |
+| `KeySharedProducer.java` | Produce messages with routing keys across partitioned topics |
+| `KeySharedConsumer.java` | Subscribe in `KEY_SHARED` mode and inspect routing keys |
+| `KeySharedFilteredConsumer.java` | Subscribe in `KEY_SHARED` mode with key-filter glob patterns |
 | `SchemaEvolution.java` | Register, evolve, and compatibility-check schemas in the registry |
+| `SchemaRegistryProducerExample.java` | Register a JSON schema and attach its latest version to a producer |
+| `ConsumerObservabilityExample.java` | Subscribe with `ConsumerEventListener` callbacks and inspect schema metadata |
+| `RequestReplyExample.java` | Send a request via `DanubeClient.requestReply` and receive a correlated reply |
 
 ## Prerequisites
 
@@ -63,6 +69,7 @@ These examples are designed to be run together in separate terminals:
 | `JsonProducer` | `JsonConsumer` | `/default/json_topic` |
 | `PartitionsProducer` | `PartitionsConsumer` | `/default/partitioned_topic` |
 | `ReliableDispatchProducer` | `ReliableDispatchConsumer` | `/default/reliable_topic` |
+| `KeySharedProducer` | `KeySharedConsumer` / `KeySharedFilteredConsumer` | `/default/topic_key_shared` |
 
 **Always start the consumer first** so it is subscribed before the producer sends.
 
@@ -70,6 +77,7 @@ These examples are designed to be run together in separate terminals:
 
 - **`producer.create()`** — registers the producer with the broker (creates topic if needed)
 - **`consumer.subscribe()`** — subscribes to the topic, starts receive loops on virtual threads
-- **`consumer.receive()`** — returns a `Flow.Publisher<StreamMessage>`; attach a `Flow.Subscriber` to receive messages
+- **`consumer.receive()`** — returns a `Flow.Publisher<StreamMessage>`; attach a `Flow.Subscriber` BEFORE calling `subscribe()` when racing against immediate messages
 - **`consumer.ack(msg)`** — acknowledges a message; required in reliable dispatch mode
+- **`consumer.close()`** — gracefully deregisters the consumer on the broker (`CloseConsumer`) and closes resources
 - **Schema registry** — register schemas via `client.newSchemaRegistry()`, then use `.withSchemaLatest(subject)` on the producer builder
