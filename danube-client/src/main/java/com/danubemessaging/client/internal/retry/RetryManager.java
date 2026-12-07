@@ -49,11 +49,20 @@ public final class RetryManager {
     }
 
     public Duration calculateBackoff(int attempt) {
-        long linear = baseBackoffMs * (attempt + 1L);
-        long capped = Math.min(linear, maxBackoffMs);
+        int shift = Math.min(Math.max(attempt, 0), 16);
+        long factor = 1L << shift;
+        long exp = (baseBackoffMs > Long.MAX_VALUE / factor)
+                ? Long.MAX_VALUE
+                : baseBackoffMs * factor;
+        long capped = Math.min(exp, maxBackoffMs);
         long min = Math.max(1L, capped / 2L);
-        long jittered = ThreadLocalRandom.current().nextLong(min, capped + 1L);
+        long upper = Math.max(min, capped);
+        long jittered = ThreadLocalRandom.current().nextLong(min, upper + 1L);
         return Duration.ofMillis(jittered);
+    }
+
+    public static Status.Code statusCode(Throwable error) {
+        return extractStatusCode(error);
     }
 
     public static void insertProxyHeader(Metadata metadata, String brokerUrl, boolean proxy) {

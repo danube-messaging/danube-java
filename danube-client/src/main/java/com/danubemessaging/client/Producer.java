@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>This class is thread-safe.
  */
-public final class Producer {
+public final class Producer implements AutoCloseable {
     private enum LifecycleState {
         NEW,
         CREATED,
@@ -30,6 +30,7 @@ public final class Producer {
 
     private final DanubeClient client;
     private final ProducerOptions options;
+    private final RetryManager retryManager;
     private final List<TopicProducer> topicProducers = new ArrayList<>();
     private final AtomicInteger nextPartition = new AtomicInteger();
     private final AtomicReference<LifecycleState> lifecycleState = new AtomicReference<>(LifecycleState.NEW);
@@ -37,6 +38,9 @@ public final class Producer {
     Producer(DanubeClient client, ProducerOptions options) {
         this.client = Objects.requireNonNull(client, "client");
         this.options = Objects.requireNonNull(options, "options");
+        this.retryManager = hasCustomRetryOptions()
+                ? new RetryManager(options.maxRetries(), options.baseBackoffMs(), options.maxBackoffMs())
+                : client.retryManager();
     }
 
     /** Returns the options this producer was built with. */
@@ -82,10 +86,6 @@ public final class Producer {
         SchemaRegistryClient schemaRegistry = options.schemaReference() != null
                 ? client.newSchemaRegistry()
                 : null;
-
-        RetryManager retryManager = hasCustomRetryOptions()
-                ? new RetryManager(options.maxRetries(), options.baseBackoffMs(), options.maxBackoffMs())
-                : client.retryManager();
 
         try {
             for (int i = 0; i < targets.size(); i++) {
@@ -190,20 +190,26 @@ public final class Producer {
         }
 
         int attempts = 0;
+        boolean recovered = false;
 
         while (true) {
             try {
                 return topicProducer.send(payload, attributes, routingKey);
             } catch (RuntimeException error) {
-                boolean unrecoverable = client.retryManager().isUnrecoverable(error);
+                boolean unrecoverable = retryManager.isUnrecoverable(error);
                 if (unrecoverable) {
+                    if (recovered) {
+                        notifyProducerError(topicProducer, error, false);
+                        throw error;
+                    }
+                    recovered = true;
                     notifyProducerError(topicProducer, error, true);
                     topicProducer.relookupAndCreate();
                     attempts = 0;
                     continue;
                 }
 
-                boolean retryable = client.retryManager().isRetryable(error);
+                boolean retryable = retryManager.isRetryable(error);
                 if (!retryable) {
                     notifyProducerError(topicProducer, error, false);
                     throw error;
@@ -212,13 +218,17 @@ public final class Producer {
                 notifyProducerError(topicProducer, error, true);
 
                 attempts++;
-                if (attempts > client.retryManager().maxRetries()) {
+                if (attempts > retryManager.maxRetries()) {
+                    if (recovered) {
+                        throw error;
+                    }
+                    recovered = true;
                     topicProducer.relookupAndCreate();
                     attempts = 0;
                     continue;
                 }
 
-                sleepBackoff(client.retryManager().calculateBackoff(attempts - 1));
+                sleepBackoff(retryManager.calculateBackoff(attempts - 1));
             }
         }
     }
@@ -227,6 +237,7 @@ public final class Producer {
      * Closes this producer and releases all underlying resources.
      * Idempotent — safe to call multiple times.
      */
+    @Override
     public synchronized void close() {
         if (lifecycleState.get() == LifecycleState.CLOSED) {
             return;
@@ -274,8 +285,12 @@ public final class Producer {
             return topicProducers.get(0);
         }
 
-        int index = Math.floorMod((int) fnv1aHash(routingKey), topicProducers.size());
+        int index = partitionIndexForKey(routingKey, topicProducers.size());
         return topicProducers.get(index);
+    }
+
+    static int partitionIndexForKey(String routingKey, int partitionCount) {
+        return (int) Long.remainderUnsigned(fnv1aHash(routingKey), partitionCount);
     }
 
     /**

@@ -8,12 +8,15 @@ import java.nio.charset.StandardCharsets;
  * Example: register a schema and create a producer bound to the latest schema version.
  */
 public final class SchemaRegistryProducerExample {
+    private static final String BROKER_URL = System.getenv()
+            .getOrDefault("DANUBE_BROKER_URL", "http://127.0.0.1:6650");
+
     private SchemaRegistryProducerExample() {
     }
 
     public static void main(String[] args) {
         DanubeClient client = DanubeClient.builder()
-                .serviceUrl("http://localhost:6650")
+                .serviceUrl(BROKER_URL)
                 .build();
 
         try {
@@ -29,7 +32,7 @@ public final class SchemaRegistryProducerExample {
                             .withDescription("Example user event schema")
                             .withCreatedBy("schema-registry-producer-example")
                             .addTag("example")
-                            .addTag("phase-5"));
+                            .addTag("v1"));
 
             Producer producer = client.newProducer()
                     .withTopic("/default/user-events")

@@ -12,11 +12,10 @@ import java.util.concurrent.Flow;
  * Simple example showing basic producer/consumer without schema validation.
  * Demonstrates raw byte message passing with one producer and one consumer.
  *
- * Prerequisites: Danube broker running on localhost:6650
+ * Prerequisites: Danube broker running on 127.0.0.1:6650
  *   cd docker && docker compose up -d
  *
- * Run: javac -cp danube-client-0.2.0.jar SimpleProducerConsumer.java
- *      java  -cp .:danube-client-0.2.0.jar SimpleProducerConsumer
+ * Build & Run: see examples/README.md
  */
 public class SimpleProducerConsumer {
 

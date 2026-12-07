@@ -10,6 +10,7 @@ import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
 import java.net.URI;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -66,7 +67,7 @@ public final class HealthCheckService {
                 return;
             }
             boolean close = shouldClose(serviceUri, brokerAddress, clientType, clientId);
-            if (close) {
+            if (close && !Thread.currentThread().isInterrupted()) {
                 stopSignal.set(true);
                 return;
             }
@@ -84,7 +85,8 @@ public final class HealthCheckService {
 
         var connection = connectionManager.getConnection(brokerAddress.brokerUrl(), brokerAddress.connectUrl());
         var stub = HealthCheckGrpc.newBlockingStub(connection.grpcChannel())
-                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata(serviceUri, brokerAddress)));
+                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata(serviceUri, brokerAddress)))
+                .withDeadlineAfter(5, TimeUnit.SECONDS);
 
         DanubeApi.HealthCheckRequest request = DanubeApi.HealthCheckRequest.newBuilder()
                 .setRequestId(requestId.incrementAndGet())

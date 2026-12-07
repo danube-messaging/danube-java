@@ -13,6 +13,7 @@ import java.util.function.Supplier;
  * @param clientKeyPath  optional path to the client private key file (mTLS)
  * @param token          optional static JWT token for authentication
  * @param tokenSupplier  optional dynamic token supplier called per-request
+ * @param internalBroker optional internal broker identity header ({@code x-danube-internal-broker})
  */
 public record ConnectionOptions(
         boolean useTls,
@@ -20,11 +21,32 @@ public record ConnectionOptions(
         Optional<Path> clientCertPath,
         Optional<Path> clientKeyPath,
         Optional<String> token,
-        Optional<Supplier<String>> tokenSupplier) {
+        Optional<Supplier<String>> tokenSupplier,
+        Optional<String> internalBroker) {
+
+    public ConnectionOptions {
+        caCertPath = caCertPath == null ? Optional.empty() : caCertPath;
+        clientCertPath = clientCertPath == null ? Optional.empty() : clientCertPath;
+        clientKeyPath = clientKeyPath == null ? Optional.empty() : clientKeyPath;
+        token = token == null ? Optional.empty() : token;
+        tokenSupplier = tokenSupplier == null ? Optional.empty() : tokenSupplier;
+        internalBroker = internalBroker == null ? Optional.empty() : internalBroker;
+    }
+
+    public ConnectionOptions(
+            boolean useTls,
+            Optional<Path> caCertPath,
+            Optional<Path> clientCertPath,
+            Optional<Path> clientKeyPath,
+            Optional<String> token,
+            Optional<Supplier<String>> tokenSupplier) {
+        this(useTls, caCertPath, clientCertPath, clientKeyPath, token, tokenSupplier, Optional.empty());
+    }
 
     public static ConnectionOptions plainText() {
         return new ConnectionOptions(
                 false,
+                Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
