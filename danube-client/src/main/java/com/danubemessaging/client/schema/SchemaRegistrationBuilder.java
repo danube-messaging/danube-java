@@ -26,6 +26,7 @@ public final class SchemaRegistrationBuilder {
         return this;
     }
 
+    /** The schema text (JSON Schema or Avro JSON). Not used for string, number and bytes. */
     public SchemaRegistrationBuilder withSchemaDefinition(byte[] schemaDefinition) {
         this.schemaDefinition = schemaDefinition == null ? null : schemaDefinition.clone();
         return this;
@@ -61,9 +62,6 @@ public final class SchemaRegistrationBuilder {
         }
         if (schemaType == null) {
             throw new DanubeClientException("Schema type is required");
-        }
-        if (schemaDefinition == null || schemaDefinition.length == 0) {
-            throw new DanubeClientException("Schema definition is required");
         }
 
         return new SchemaRegistrationRequest(

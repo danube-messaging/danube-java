@@ -12,7 +12,7 @@ The Java client library for interacting with Danube Messaging Broker platform.
 - **Partitioned Topics** - Distribute messages across multiple partitions (auto-discovered or fixed via `withPartitions(...)`)
 - **Reliable Dispatch** - Guaranteed message delivery with WAL + cloud storage persistence (`withReliableDispatch()` / `DispatchStrategy.RELIABLE`)
 - **Request-Reply** - Built-in `client.requestReply(...)` correlation helper using `x-danube-correlation-id` and `x-danube-reply-to`
-- **Schema Integration** - Type-safe messaging with automatic validation (Bytes, String, Number, Avro, JSON Schema, Protobuf)
+- **Schema Integration** - Type-safe messaging with automatic validation (Bytes, String, Number, Avro, JSON Schema)
 
 ### 📥 Consumer Capabilities
 
@@ -31,7 +31,7 @@ The Java client library for interacting with Danube Messaging Broker platform.
 
 ### 🔐 Schema Registry
 
-- **Schema Management** - Register, list (`listSubjects`), version, and retrieve schemas (JSON Schema, Avro, Protobuf)
+- **Schema Management** - Register, list (`listSubjects`), version, retrieve (`getSubjectVersion`) and delete (`deleteSchemaVersion`, `deleteSubject`: soft by default) schemas (JSON Schema, Avro)
 - **Compatibility Checking** - Validate schema evolution (Backward, Forward, Full, None modes)
 - **Type Safety** - Automatic validation against registered schemas
 - **Schema Evolution** - Safe schema updates with compatibility enforcement
@@ -199,6 +199,7 @@ Consumer consumer = client.newConsumer()
 import com.danubemessaging.client.DanubeClient;
 import com.danubemessaging.client.Producer;
 import com.danubemessaging.client.SchemaRegistryClient;
+import com.danubemessaging.client.schema.SchemaInfo;
 import com.danubemessaging.client.schema.SchemaType;
 import java.util.Map;
 
@@ -232,7 +233,15 @@ Producer producer = client.newProducer()
         .build();
 
 producer.create();
+
+// Any version of a subject, soft-deleted ones included
+SchemaInfo v1 = schemaClient.getSubjectVersion("my-app-events", 1);
+
+// Soft delete: hidden from listings and "latest", old messages stay decodable
+schemaClient.deleteSchemaVersion("my-app-events", 1);
 ```
+
+Schema types are `json_schema`, `avro`, `string`, `number` and `bytes`; only JSON Schema and Avro take a schema definition. Avro payloads are raw Avro datums: the message carries the schema id and version. A schema error (unknown subject or version) fails `create()` before the producer is registered.
 
 Browse the [examples directory](https://github.com/danube-messaging/danube-java/tree/main/examples) for complete working code:
 

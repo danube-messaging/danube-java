@@ -103,6 +103,12 @@ public final class TopicProducer {
     }
 
     private long tryCreate() {
+        // Resolve the schema first: an unknown subject or version fails here,
+        // before a producer is registered on the broker.
+        if (options.schemaReference() != null) {
+            resolveSchemaMetadata(options.schemaReference());
+        }
+
         var connection = connectionManager.getConnection(brokerAddress.brokerUrl(), brokerAddress.connectUrl());
 
         var stub = ProducerServiceGrpc.newBlockingStub(connection.grpcChannel());
@@ -124,10 +130,6 @@ public final class TopicProducer {
         try {
             DanubeApi.ProducerResponse response = stub.createProducer(request);
             producerId = response.getProducerId();
-
-            if (options.schemaReference() != null) {
-                resolveSchemaMetadata(options.schemaReference());
-            }
 
             startBackgroundHealthCheck();
             lifecycleState.set(LifecycleState.CREATED);
