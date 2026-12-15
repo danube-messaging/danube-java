@@ -3,7 +3,8 @@ package com.danubemessaging.client.schema;
 import java.util.List;
 
 /**
- * Full schema definition metadata returned by schema registry.
+ * A schema version. {@code schemaDefinition} holds the schema exactly as registered
+ * (JSON Schema or Avro JSON); it is empty for string, number and bytes.
  */
 public record SchemaInfo(
         long schemaId,

@@ -11,7 +11,7 @@ import java.util.List;
  * compatibility-checking schemas in the Danube schema registry.
  *
  * Key concepts:
- *  - BACKWARD compatibility (default): new schema can read data written by old schema.
+ *  - backward compatibility (default): new schema can read data written by old schema.
  *  - Adding an optional field (with default) is compatible.
  *  - Adding a required field without default is NOT compatible.
  *
@@ -145,7 +145,7 @@ public class SchemaEvolution {
         System.out.println("  Key takeaways:");
         System.out.println("  - Adding optional fields (with default): COMPATIBLE");
         System.out.println("  - Adding required fields without default: INCOMPATIBLE");
-        System.out.println("  - Compatibility mode: BACKWARD (new schema reads old data)");
+        System.out.println("  - Compatibility mode: backward (new schema reads old data)");
 
         client.close();
     }

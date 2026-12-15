@@ -137,6 +137,31 @@ public final class SchemaRegistryClient {
         }
     }
 
+    /** A specific version of a subject, soft-deleted versions included. */
+    public SchemaInfo getSubjectVersion(String subject, int version) {
+        String value = requireText(subject, "Schema subject is required");
+        if (version <= 0) {
+            throw new DanubeClientException("Schema version must be greater than zero");
+        }
+
+        SchemaRegistryOuterClass.GetSchemaRequest request = SchemaRegistryOuterClass.GetSchemaRequest
+                .newBuilder()
+                .setSubject(value)
+                .setVersion(version)
+                .build();
+
+        try {
+            return toSchemaInfo(stub().getSchema(request));
+        } catch (Exception error) {
+            throw new DanubeClientException(
+                    "Failed to fetch version " + version + " of subject: " + value, error);
+        }
+    }
+
+    public CompletableFuture<SchemaInfo> getSubjectVersionAsync(String subject, int version) {
+        return CompletableFuture.supplyAsync(() -> getSubjectVersion(subject, version), ioExecutor);
+    }
+
     public CompletableFuture<SchemaInfo> getLatestSchemaAsync(String subject) {
         return CompletableFuture.supplyAsync(() -> getLatestSchema(subject), ioExecutor);
     }
@@ -241,7 +266,20 @@ public final class SchemaRegistryClient {
         return checkCompatibilityAsync(subject, schemaDefinition, schemaType, null);
     }
 
+    /**
+     * Soft-deletes a schema version: it is hidden from listings and from "latest", and
+     * messages already written with it stay decodable.
+     */
     public OperationResult deleteSchemaVersion(String subject, int version) {
+        return deleteSchemaVersion(subject, version, false, false);
+    }
+
+    /**
+     * Deletes one version of a subject. A soft delete ({@code permanent = false}) hides
+     * the version; a permanent delete removes its body. {@code force} allows a permanent
+     * delete of the last version while topics or edges use the subject.
+     */
+    public OperationResult deleteSchemaVersion(String subject, int version, boolean permanent, boolean force) {
         String subjectValue = requireText(subject, "Schema subject is required");
         if (version <= 0) {
             throw new DanubeClientException("Schema version must be greater than zero");
@@ -251,6 +289,8 @@ public final class SchemaRegistryClient {
                 .newBuilder()
                 .setSubject(subjectValue)
                 .setVersion(version)
+                .setPermanent(permanent)
+                .setForce(force)
                 .build();
 
         try {
@@ -265,6 +305,39 @@ public final class SchemaRegistryClient {
 
     public CompletableFuture<OperationResult> deleteSchemaVersionAsync(String subject, int version) {
         return CompletableFuture.supplyAsync(() -> deleteSchemaVersion(subject, version), ioExecutor);
+    }
+
+    public CompletableFuture<OperationResult> deleteSchemaVersionAsync(
+            String subject, int version, boolean permanent, boolean force) {
+        return CompletableFuture.supplyAsync(
+                () -> deleteSchemaVersion(subject, version, permanent, force), ioExecutor);
+    }
+
+    /**
+     * Deletes every version of a subject (see {@link #deleteSchemaVersion(String, int, boolean, boolean)}).
+     * A permanent delete also removes the subject's schema id, and is refused while
+     * topics or edges use the subject unless {@code force} is set.
+     */
+    public OperationResult deleteSubject(String subject, boolean permanent, boolean force) {
+        String subjectValue = requireText(subject, "Schema subject is required");
+
+        SchemaRegistryOuterClass.DeleteSubjectRequest request = SchemaRegistryOuterClass.DeleteSubjectRequest
+                .newBuilder()
+                .setSubject(subjectValue)
+                .setPermanent(permanent)
+                .setForce(force)
+                .build();
+
+        try {
+            SchemaRegistryOuterClass.DeleteSubjectResponse response = stub().deleteSubject(request);
+            return new OperationResult(response.getSuccess(), response.getMessage());
+        } catch (Exception error) {
+            throw new DanubeClientException("Failed to delete subject: " + subjectValue, error);
+        }
+    }
+
+    public CompletableFuture<OperationResult> deleteSubjectAsync(String subject, boolean permanent, boolean force) {
+        return CompletableFuture.supplyAsync(() -> deleteSubject(subject, permanent, force), ioExecutor);
     }
 
     public OperationResult setCompatibilityMode(String subject, CompatibilityMode mode) {
@@ -378,7 +451,7 @@ public final class SchemaRegistryClient {
     }
 
     /**
-     * Lists all registered schema subjects in the registry.
+     * Lists subjects that have at least one active version.
      *
      * @return list of registered schema subjects and their latest metadata
      */

@@ -1,7 +1,6 @@
 package com.danubemessaging.client.schema;
 
 import com.danubemessaging.client.errors.DanubeClientException;
-import java.util.Locale;
 
 /**
  * Compatibility policy used by schema registry subjects.
@@ -27,13 +26,12 @@ public enum CompatibilityMode {
             return NONE;
         }
 
-        String normalized = wireValue.toLowerCase(Locale.ROOT);
         for (CompatibilityMode value : values()) {
-            if (value.wireValue.equals(normalized)) {
+            if (value.wireValue.equals(wireValue)) {
                 return value;
             }
         }
 
-        throw new DanubeClientException("Unsupported compatibility mode: " + wireValue);
+        throw new DanubeClientException("Unsupported compatibility mode '" + wireValue + "'; use none, backward, forward or full");
     }
 }

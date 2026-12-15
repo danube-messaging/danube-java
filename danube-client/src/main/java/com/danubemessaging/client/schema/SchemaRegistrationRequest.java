@@ -23,8 +23,11 @@ public record SchemaRegistrationRequest(
         }
 
         schemaDefinition = schemaDefinition == null ? new byte[0] : schemaDefinition.clone();
-        if (schemaDefinition.length == 0) {
-            throw new DanubeClientException("Schema definition is required");
+        if (schemaType.hasDefinition() && schemaDefinition.length == 0) {
+            throw new DanubeClientException("A " + schemaType.toWireValue() + " schema needs a schema definition");
+        }
+        if (!schemaType.hasDefinition() && schemaDefinition.length > 0) {
+            throw new DanubeClientException("A " + schemaType.toWireValue() + " schema takes no schema definition");
         }
 
         description = description == null ? "" : description;
